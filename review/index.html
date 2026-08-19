@@ -1,0 +1,239 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>絵柄64枚の採否チェック</title>
+<style>
+  :root { --paper:#0F1113; --panel:#191C1F; --ink:#EDF0EE; --slate:#949C98;
+          --ok:#5FD3C4; --ng:#E8836F; --line:#2B2F33; }
+  * { box-sizing:border-box; }
+  body {
+    margin:0; background:var(--paper); color:var(--ink);
+    font-family:"Hiragino Sans","Noto Sans JP",system-ui,sans-serif;
+    padding:0 0 120px; -webkit-text-size-adjust:100%;
+  }
+  header {
+    position:sticky; top:0; z-index:10; background:rgba(15,17,19,.96);
+    border-bottom:1px solid var(--line); padding:14px 16px;
+    display:flex; align-items:center; gap:14px; flex-wrap:wrap;
+  }
+  h1 { font-size:16px; margin:0; font-weight:600; }
+  .count { font-size:13px; color:var(--slate); }
+  .count b { color:var(--ok); }
+  .count i { color:var(--ng); font-style:normal; }
+  .tools { margin-left:auto; display:flex; gap:8px; }
+  button {
+    background:none; border:1px solid var(--line); color:var(--ink);
+    border-radius:3px; padding:8px 14px; font-size:13px; cursor:pointer;
+    font-family:inherit;
+  }
+  button:active { background:var(--line); }
+  button.primary { background:var(--ok); color:#0F1113; border-color:var(--ok); font-weight:600; }
+
+  .genre { padding:26px 16px 0; max-width:1400px; margin:0 auto; }
+  .genre h2 {
+    font-size:15px; margin:0 0 4px; font-weight:600;
+    border-left:3px solid var(--ok); padding-left:10px;
+  }
+  .genre .note { font-size:12px; color:var(--slate); margin:0 0 14px; padding-left:13px; }
+
+  .row { display:grid; grid-template-columns:repeat(2,1fr); gap:12px; }
+  @media (min-width:720px) { .row { grid-template-columns:repeat(4,1fr); } }
+
+  .card { background:var(--panel); border:1px solid var(--line); border-radius:4px; overflow:hidden; }
+  .card.ok { border-color:var(--ok); }
+  .card.ng { border-color:var(--ng); opacity:.55; }
+  .card img { width:100%; display:block; cursor:zoom-in; }
+  .card .cap { font-size:12px; padding:8px 10px 6px; color:var(--slate); }
+  .btns { display:flex; border-top:1px solid var(--line); }
+  .btns button {
+    flex:1; border:none; border-radius:0; padding:9px 0; font-size:12.5px;
+    color:var(--slate); background:none;
+  }
+  .btns button:first-child { border-right:1px solid var(--line); }
+  .card.ok .btns .b-ok { background:var(--ok); color:#0F1113; font-weight:600; }
+  .card.ng .btns .b-ng { background:var(--ng); color:#0F1113; font-weight:600; }
+  textarea {
+    display:none; width:100%; border:none; border-top:1px solid var(--line);
+    background:#14171A; color:var(--ink); font-family:inherit; font-size:12.5px;
+    padding:9px 10px; resize:vertical; min-height:58px;
+  }
+  .card.ng textarea { display:block; }
+  textarea:focus { outline:1px solid var(--ng); outline-offset:-1px; }
+
+  /* 拡大表示 */
+  .zoom {
+    display:none; position:fixed; inset:0; background:rgba(0,0,0,.92);
+    z-index:50; align-items:center; justify-content:center; padding:20px; cursor:zoom-out;
+  }
+  .zoom.on { display:flex; }
+  .zoom img { max-width:100%; max-height:100%; border-radius:3px; }
+
+  /* 書き出し */
+  .out { display:none; position:fixed; inset:0; background:rgba(0,0,0,.9); z-index:60; padding:24px; overflow:auto; }
+  .out.on { display:block; }
+  .out .inner { max-width:760px; margin:0 auto; }
+  .out pre {
+    background:var(--panel); border:1px solid var(--line); border-radius:3px;
+    padding:14px; font-size:12px; line-height:1.7; white-space:pre-wrap;
+    font-family:ui-monospace,"SF Mono",monospace; color:#C9D2CE;
+  }
+</style>
+</head>
+<body>
+<header>
+  <h1>絵柄64枚の採否チェック</h1>
+  <div class="count" id="count"></div>
+  <div class="tools">
+    <button id="export" class="primary">結果を書き出す</button>
+    <button id="reset">全部やり直す</button>
+  </div>
+</header>
+
+<div id="app"></div>
+
+<div class="zoom" id="zoom"><img id="zoomimg" alt=""></div>
+<div class="out" id="out"><div class="inner">
+  <p style="color:#949C98;font-size:13px">この内容をコピーして渡してください。閉じるには画面をクリック。</p>
+  <pre id="outtext"></pre>
+</div></div>
+
+<script>
+/* 判定は localStorage に即保存する。誤ってタブを閉じても消えない。 */
+const GENRES = [
+  ['w1','水彩・絵本','紙の質感とにじみ。輪郭線を使わず色だけで形をつくる',
+   ['水たまりを覗く子ども','丸太の橋で出会う動物','窓辺の祖母と猫','雪の朝の郵便受け']],
+  ['w2','ドット絵・レトロRPG','粗いドットと16色。セレクティブアウトライン',
+   ['夜のネオン路地','昭和の喫茶店','RPGの村マップ','洞窟のボス部屋']],
+  ['w3','厚塗り・ライトノベル','逆光のリムライト。影は青寄り、光は黄寄り',
+   ['夕暮れに振り返る','朝の教室の二人','月を背に剣を構える','雨の中で傘を差し出す']],
+  ['w4','少女漫画','細い線と大きな瞳。ベタフラッシュと花で感情を表す',
+   ['振り返る顔アップ','雨のホームの傘','スタイル画（全身）','告白の直前']],
+  ['w5','劇画・青年漫画','カケアミによる高密度の陰影。ほぼ白黒',
+   ['雨の路地の顔アップ','賭場の手元','俯瞰の狙撃手','書類を叩きつける']],
+  ['w6','浮世絵','平らな色面と均一な輪郭線。手前に大きなものを置く',
+   ['巨大提灯越しの雨の橋','波頭の向こうの富士','見得を切る役者','雪の夜の茶屋']],
+  ['w7','パステル・ゆめかわ','白を混ぜた色だけ。濁りと黒を出さない',
+   ['夜の温室で眠る','雲の上のティーセット','ソーダアイスの猫耳','星を集める夜の散歩']],
+  ['w8','3Dアニメ','肌や殻の透過光。あえての小さな汚れ',
+   ['葉の傘の子狸','紅茶を運ぶロボット','鉢の上のかたつむり','初めての雪']],
+  ['w9','アメコミ','太い線とベンデイドット。極端な圧縮と強い明暗',
+   ['宇宙飛行士とレンチ','炎から抱えて跳ぶ','落盤からの救出','嵐の海の救助']],
+  ['w10','水墨画','墨だけ、最少の筆数。紙の大半を空ける',
+   ['霧を進む渡し船','雪に撓む竹','滝を見上げる僧','枯れ枝の鴉']],
+  ['w11','カートゥーン','弾む太い線。シルエットで見分けられる形',
+   ['表情シート（4分割）','丸・四角・三角の3体','ドーナツで疾走','崖から落ちる直前']],
+  ['w12','ローポリ3D','三角形の面だけ。浅い被写界深度でミニチュア感',
+   ['雲海の浮島','壁を切った部屋','山道を走る車','灯台のある岬']],
+  ['w13','フラットベクター','色数3つ＋余白。人物の顔は描かない',
+   ['空状態「データなし」','導入3ステップ','完了画面','チームで共有']],
+  ['w14','モノライン線画','線幅が完全に均一。縮小しても潰れない',
+   ['3点セットのアイコン','データの流れ','机の上（俯瞰）','事業3領域']],
+  ['w15','アイソメトリック','120度で揃った等角図。ラベル用の余白を残す',
+   ['サービス全体像','倉庫の業務フロー','現状と導入後','オフィス断面']],
+  ['w16','手書きスケッチ','マーカー2色。議論中の合図として使う',
+   ['ボトルネックの図','全体像のラフ','失敗パターン','付箋ボード']],
+];
+const KEYS = 'abcd';
+const STORE = 'facepicker-review-v1';
+let state = JSON.parse(localStorage.getItem(STORE) || '{}');
+
+const app = document.getElementById('app');
+app.innerHTML = GENRES.map(([tag, name, note, caps]) => `
+  <section class="genre">
+    <h2>${name}</h2>
+    <p class="note">${note}</p>
+    <div class="row">
+      ${caps.map((cap, i) => {
+        const id = `${tag}-${KEYS[i]}`;
+        return `
+        <div class="card" id="c-${id}" data-id="${id}">
+          <img src="img/new_${id}.jpg" alt="${cap}" loading="lazy">
+          <div class="cap">${cap}</div>
+          <div class="btns">
+            <button class="b-ok" data-v="ok">採用</button>
+            <button class="b-ng" data-v="ng">不採用</button>
+          </div>
+          <textarea placeholder="どこが良くないか（例: 色が濁っている／構図が平凡／別ジャンルに見える）"></textarea>
+        </div>`;
+      }).join('')}
+    </div>
+  </section>`).join('');
+
+function paint(id) {
+  const card = document.getElementById('c-' + id);
+  const s = state[id];
+  card.className = 'card' + (s ? ' ' + s.v : '');
+  card.querySelector('textarea').value = (s && s.note) || '';
+}
+
+function save() {
+  localStorage.setItem(STORE, JSON.stringify(state));
+  const ok = Object.values(state).filter(s => s.v === 'ok').length;
+  const ng = Object.values(state).filter(s => s.v === 'ng').length;
+  document.getElementById('count').innerHTML =
+    `採用 <b>${ok}</b> / 不採用 <i>${ng}</i> / 未判定 ${64 - ok - ng}`;
+}
+
+app.addEventListener('click', e => {
+  const btn = e.target.closest('.btns button');
+  if (btn) {
+    const id = btn.closest('.card').dataset.id;
+    const v = btn.dataset.v;
+    if (state[id] && state[id].v === v) delete state[id];      // もう一度押すと取り消し
+    else state[id] = { v, note: (state[id] || {}).note || '' };
+    paint(id); save();
+    return;
+  }
+  const img = e.target.closest('.card img');
+  if (img) {
+    document.getElementById('zoomimg').src = img.src;
+    document.getElementById('zoom').className = 'zoom on';
+  }
+});
+
+app.addEventListener('input', e => {
+  if (e.target.tagName !== 'TEXTAREA') return;
+  const id = e.target.closest('.card').dataset.id;
+  if (!state[id]) state[id] = { v: 'ng', note: '' };
+  state[id].note = e.target.value;
+  save();
+});
+
+document.getElementById('zoom').onclick = function () { this.className = 'zoom'; };
+document.getElementById('out').onclick = function () { this.className = 'out'; };
+
+document.getElementById('export').onclick = () => {
+  const lines = [];
+  for (const [tag, name, , caps] of GENRES) {
+    const rows = caps.map((cap, i) => {
+      const id = `${tag}-${KEYS[i]}`;
+      const s = state[id];
+      if (!s) return `  ? ${cap}（未判定）`;
+      if (s.v === 'ok') return `  ○ ${cap}`;
+      return `  × ${cap}${s.note ? ' — ' + s.note : ''}`;
+    });
+    lines.push(name, ...rows, '');
+  }
+  const ok = Object.values(state).filter(s => s.v === 'ok').length;
+  const ng = Object.values(state).filter(s => s.v === 'ng').length;
+  lines.unshift(`採用 ${ok} / 不採用 ${ng} / 未判定 ${64 - ok - ng}`, '');
+  document.getElementById('outtext').textContent = lines.join('\n');
+  document.getElementById('out').className = 'out on';
+  navigator.clipboard && navigator.clipboard.writeText(lines.join('\n'));
+};
+
+document.getElementById('reset').onclick = () => {
+  if (!confirm('すべての判定とコメントを消します。よろしいですか。')) return;
+  state = {}; localStorage.removeItem(STORE);
+  document.querySelectorAll('.card').forEach(c => paint(c.dataset.id));
+  save();
+};
+
+document.querySelectorAll('.card').forEach(c => paint(c.dataset.id));
+save();
+</script>
+</body>
+</html>
